@@ -1,71 +1,52 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useEffect, useState } from 'react';
 
 const AuthContext = createContext(null);
-
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
+const CSRF_KEY = 'srm_admin_csrf';
 
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState(() => {
-    const savedUser = localStorage.getItem('srm_admin_user');
-    try {
-      return savedUser ? JSON.parse(savedUser) : null;
-    } catch {
-      return null;
-    }
-  });
+  const [user, setUser] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [csrfToken, setCsrfToken] = useState(() => sessionStorage.getItem(CSRF_KEY) || '');
 
-  const [token, setToken] = useState(() => {
-    return localStorage.getItem('srm_admin_token') || null;
-  });
-
-  const [loading, setLoading] = useState(false);
-
-  // Validate token on mount
   useEffect(() => {
-    const verifyToken = async () => {
-      if (!token) return;
-      try {
-        const res = await fetch(`${API_URL}/api/auth/me`, {
-          headers: { Authorization: `Bearer ${token}` }
-        });
-        if (res.ok) {
-          const data = await res.json();
-          if (data.user) {
-            setUser(data.user);
-            localStorage.setItem('srm_admin_user', JSON.stringify(data.user));
-          }
-        } else {
-          // Token expired or invalid
-          logout();
+    let active = true;
+    localStorage.removeItem('srm_admin_token');
+    localStorage.removeItem('srm_admin_user');
+    fetch(`${API_URL}/api/auth/me`, { credentials: 'include' })
+      .then(async (res) => {
+        const data = await res.json();
+        if (!res.ok || !data.success) throw new Error(data.message || 'Session expired');
+        if (active) {
+          setUser(data.user);
+          setCsrfToken(data.csrfToken);
+          sessionStorage.setItem(CSRF_KEY, data.csrfToken);
         }
-      } catch (err) {
-        console.warn('Could not verify token with server:', err);
-      }
-    };
-
-    verifyToken();
-  }, [token]);
+      })
+      .catch(() => {
+        if (active) {
+          setUser(null);
+          setCsrfToken('');
+          sessionStorage.removeItem(CSRF_KEY);
+        }
+      })
+      .finally(() => active && setLoading(false));
+    return () => { active = false; };
+  }, []);
 
   const login = async (email, password) => {
     setLoading(true);
     try {
       const res = await fetch(`${API_URL}/api/auth/signin`, {
-        method: 'POST',
+        method: 'POST', credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password })
+        body: JSON.stringify({ email, password }),
       });
-
       const data = await res.json();
-
-      if (!res.ok || !data.success) {
-        throw new Error(data.message || 'Login failed');
-      }
-
-      setToken(data.token);
+      if (!res.ok || !data.success) throw new Error(data.message || 'Login failed');
       setUser(data.user);
-      localStorage.setItem('srm_admin_token', data.token);
-      localStorage.setItem('srm_admin_user', JSON.stringify(data.user));
-
+      setCsrfToken(data.csrfToken);
+      sessionStorage.setItem(CSRF_KEY, data.csrfToken);
       return { success: true };
     } catch (err) {
       return { success: false, error: err.message };
@@ -74,58 +55,27 @@ export function AuthProvider({ children }) {
     }
   };
 
-  const signup = async (name, email, password) => {
-    setLoading(true);
+  const logout = async () => {
     try {
-      const res = await fetch(`${API_URL}/api/auth/signup`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, email, password, role: 'admin' })
+      await fetch(`${API_URL}/api/auth/logout`, {
+        method: 'POST', credentials: 'include',
+        headers: { 'X-CSRF-Token': csrfToken },
       });
-
-      const data = await res.json();
-
-      if (!res.ok || !data.success) {
-        throw new Error(data.message || 'Signup failed');
-      }
-
-      setToken(data.token);
-      setUser(data.user);
-      localStorage.setItem('srm_admin_token', data.token);
-      localStorage.setItem('srm_admin_user', JSON.stringify(data.user));
-
-      return { success: true };
-    } catch (err) {
-      return { success: false, error: err.message };
+    } catch {
+      // Clear local admin state even if the server cannot be reached.
     } finally {
-      setLoading(false);
+      setUser(null);
+      setCsrfToken('');
+      sessionStorage.removeItem(CSRF_KEY);
     }
   };
 
-  const logout = () => {
-    setUser(null);
-    setToken(null);
-    localStorage.removeItem('srm_admin_token');
-    localStorage.removeItem('srm_admin_user');
-  };
-
-  const value = {
-    user,
-    token,
-    isAuthenticated: !!token && !!user,
-    loading,
-    login,
-    signup,
-    logout
-  };
-
+  const value = { user, isAuthenticated: !!user, loading, login, logout };
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth() {
   const context = useContext(AuthContext);
-  if (!context) {
-    throw new Error('useAuth must be used within an AuthProvider');
-  }
+  if (!context) throw new Error('useAuth must be used within an AuthProvider');
   return context;
 }

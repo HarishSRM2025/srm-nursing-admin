@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import { MdArrowUpward, MdArrowDownward, MdDeleteOutline, MdAdd, MdSave, MdFormatListNumbered } from 'react-icons/md';
-import { useAuth } from '../Context/AuthContext';
 import '../assets/styles/conduct.css';
 
 const API = (import.meta.env.VITE_API_URL || import.meta.env.VITE_BACKEND_API_URL || 'http://localhost:5000').replace(/\/$/, '');
@@ -67,7 +66,6 @@ function Rules({ title, rules, onChange, details }) {
 }
 
 export default function CodeOfConduct() {
-  const { token } = useAuth();
   const [data, setData] = useState(null);
   const [id, setId] = useState('general-rules');
   const [draft, setDraft] = useState(null);
@@ -108,7 +106,7 @@ export default function CodeOfConduct() {
     setSaving(true); setError(''); setMessage('');
     try {
       const response = await fetch(`${API}/api/code-of-conduct/${id}`, {
-        method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(draft),
+        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(draft),
       });
       const result = await response.json();
       if (!response.ok || !result.success) throw new Error(result.message || 'Unable to save.');

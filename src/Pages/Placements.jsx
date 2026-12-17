@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import { useAuth } from '../Context/AuthContext';
 import '../assets/styles/placements.css';
 
 const API = (import.meta.env.VITE_API_URL || import.meta.env.VITE_BACKEND_API_URL || 'http://localhost:5000').replace(/\/$/, '');
@@ -13,7 +12,6 @@ const sections = {
 const emptyData = () => Object.fromEntries(Object.keys(sections).map(key => [key, []]));
 
 export default function Placements() {
-  const { token } = useAuth();
   const [data, setData] = useState(null);
   const [section, setSection] = useState('batches');
   const [dirty, setDirty] = useState(false);
@@ -61,7 +59,7 @@ export default function Placements() {
     try {
       const response = await fetch(`${API}/api/placements/${section}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ items: data[section] }),
       });
       const result = await response.json();
